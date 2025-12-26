@@ -1,0 +1,79 @@
+#!/bin/bash
+#SBATCH -n 1
+#SBATCH --job-name automatizar_e_submeter
+#SBATCH --nodes 1
+#SBATCH --partition par48-i
+#SBATCH -o out_organizador.txt
+#SBATCH -e err_organizador.txt
+#SBATCH --time=1:00:00
+#SBATCH --mail-user=j249829@dac.unicamp.br
+#SBATCH --mail-type=BEGIN,END,FAIL
+
+# Setting for the new UTF-8 terminal support in Lion
+export LC_CTYPE=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+
+cd $SLURM_SUBMIT_DIR
+export OMP_NUM_THREADS=1
+
+echo "-----------------------------------------"
+echo "Inicio do job de automatização:" `date`
+echo "Hostname: " `hostname`
+echo "PWD: " $PWD
+
+# Lista de arquivos fixos a serem copiados
+FIXED_FILES=("coaraci4.pbs" "coaraci_restart_1s_1.pbs" "ffield2.reax" "in.lammps" "restart_1s_1.lammps")
+
+# Array para armazenar job IDs
+declare -a job_ids=()
+
+# Processar cada arquivo 3CAGX.data
+for data_file in 3CAG*.data; do
+    # Extrair o número X do nome do arquivo
+    if [[ $data_file =~ 3CAG([0-9]+)\.data ]]; then
+        X="${BASH_REMATCH[1]}"
+
+        echo "Processando $data_file -> pasta $X"
+
+        # Criar diretório se não existir
+        mkdir -p "$X"
+
+        # Copiar o arquivo .data correspondente
+        cp "$data_file" "$X/"
+
+        # Copiar todos os arquivos fixos
+        for fixed_file in "${FIXED_FILES[@]}"; do
+            if [[ -f "$fixed_file" ]]; then
+                cp "$fixed_file" "$X/"
+            else
+                echo "Aviso: $fixed_file não encontrado!"
+            fi
+        done
+        # Editar o in.lammps dentro do diretório
+        if [[ -f "$X/in.lammps" ]]; then
+            # Usar sed para substituir a linha 14 (linha do read_data)
+            sed -i "14s/read_data.*/read_data       ${data_file}/" "$X/in.lammps"
+            echo "  Editado: $X/in.lammps (linha 14)"
+        else
+            echo "  Erro: $X/in.lammps não encontrado!"
+        fi
+
+        # Entrar no diretório e submeter o job
+        cd "$X"
+        echo "  Submetendo job para pasta $X"
+        job_output=$(sbatch coaraci4.pbs)
+        job_id=$(echo $job_output | grep -o '[0-9]\+')
+        job_ids+=($job_id)
+        echo "  Job ID: $job_id"
+        cd ..
+
+        echo "  Concluído para pasta $X"
+        echo "----------------------------------------"
+    fi
+done
+
+echo "Processamento finalizado!"
+echo "Jobs submetidos: ${job_ids[@]}"
+
+
+
